@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Notifications
@@ -106,6 +107,7 @@ fun HomeDashboardScreen(
     onOpenWeighingScale: () -> Unit,
     onOpenCatalog: () -> Unit,
     onOpenExitVerify: () -> Unit,
+    onOpenShoppingList: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenReceipt: (String) -> Unit,
     onSelectStore: (String) -> Unit,
@@ -374,6 +376,64 @@ fun HomeDashboardScreen(
                         .weight(1f)
                         .testTag("shortcut_exit_verify")
                 )
+            }
+        }
+
+        // Pre-trip Shopping List Shortcut Card
+        item(key = "home_shopping_list_card", contentType = "shopping_list_banner") {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenShoppingList)
+                    .testTag("home_shopping_list_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Checklist,
+                                    contentDescription = strings.shoppingListTitle,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = strings.shoppingListTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val countText = if (uiState.pendingShoppingListCount > 0) {
+                                "${uiState.pendingShoppingListCount} pending • ${strings.autoCheckedBadge}"
+                            } else {
+                                strings.shoppingListSubtitle
+                            }
+                            Text(
+                                text = countText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = strings.shoppingListTitle)
+                }
             }
         }
 

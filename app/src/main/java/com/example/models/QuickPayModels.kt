@@ -207,3 +207,13 @@ data class AppNotification(
     val type: NotificationType,
     val isRead: Boolean = false
 )
+
+@Immutable
+data class ShoppingListItem(
+    val id: String,
+    val name: String,
+    val linkedProductId: String? = null,
+    val quantityHint: String = "1",
+    val isChecked: Boolean = false,
+    val createdAtMillis: Long = 0L
+)

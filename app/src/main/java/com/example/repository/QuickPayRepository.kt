@@ -12,6 +12,8 @@ import com.example.database.NotificationEntity
 import com.example.database.ProductDao
 import com.example.database.ProductEntity
 import com.example.database.PurchaseTransactionEntity
+import com.example.database.ShoppingListDao
+import com.example.database.ShoppingListItemEntity
 import com.example.database.TransactionDao
 import com.example.models.AppLanguage
 import com.example.models.AppNotification
@@ -24,6 +26,7 @@ import com.example.models.Product
 import com.example.models.ProductCategory
 import com.example.models.PurchaseTransaction
 import com.example.models.ReceiptLineItem
+import com.example.models.ShoppingListItem
 import com.example.models.ThemeMode
 import com.example.utils.QrCodeUtils
 import kotlin.math.roundToInt
@@ -48,6 +51,7 @@ class QuickPayRepository(
     private val cartDao: CartDao,
     private val transactionDao: TransactionDao,
     private val notificationDao: NotificationDao,
+    private val shoppingListDao: ShoppingListDao,
     private val preferencesDataStore: UserPreferencesDataStore,
     private val paymentGateway: PaymentGatewayAdapter = SimulatedUpiGatewayAdapter()
 ) {
@@ -71,6 +75,11 @@ class QuickPayRepository(
         .flowOn(Dispatchers.Default)
 
     val notificationsFlow: Flow<List<AppNotification>> = notificationDao.observeNotifications()
+        .map { list -> list.map { it.toDomain() } }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+
+    val shoppingListFlow: Flow<List<ShoppingListItem>> = shoppingListDao.observeShoppingList()
         .map { list -> list.map { it.toDomain() } }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -137,6 +146,34 @@ class QuickPayRepository(
                 isRead = false
             ).toEntity()
         )
+
+        val defaultList = listOf(
+            ShoppingListItemEntity(
+                id = "sl_milk",
+                name = "Amul Taaza Toned Milk",
+                linkedProductId = "p_amul_milk",
+                quantityHint = "2 packs",
+                isChecked = false,
+                createdAtMillis = now - 300_000L
+            ),
+            ShoppingListItemEntity(
+                id = "sl_atta",
+                name = "Aashirvaad Whole Wheat Atta",
+                linkedProductId = "p_atta",
+                quantityHint = "5 kg",
+                isChecked = false,
+                createdAtMillis = now - 200_000L
+            ),
+            ShoppingListItemEntity(
+                id = "sl_rice",
+                name = "Mysore Sona Masoori Rice (Loose)",
+                linkedProductId = "p_rice_loose",
+                quantityHint = "2 kg",
+                isChecked = false,
+                createdAtMillis = now - 100_000L
+            )
+        )
+        defaultList.forEach { shoppingListDao.upsertItem(it) }
     }
 
     suspend fun findProductByBarcode(barcode: String): Product? {
@@ -163,6 +200,7 @@ class QuickPayRepository(
                 weightKg = null
             )
         )
+        autoCheckMatchingShoppingListItems(product)
     }
 
     suspend fun addLooseGroceryToCart(product: Product, weightKg: Double) {
@@ -186,6 +224,71 @@ class QuickPayRepository(
                 weightKg = cleanWeight
             )
         )
+        autoCheckMatchingShoppingListItems(product)
+    }
+
+    private suspend fun autoCheckMatchingShoppingListItems(product: Product) {
+        val unchecked = shoppingListDao.getUncheckedItems()
+        val prodNameLower = product.name.lowercase()
+        for (item in unchecked) {
+            val itemNameLower = item.name.trim().lowercase()
+            val matchesId = item.linkedProductId != null && item.linkedProductId == product.id
+            val matchesName = itemNameLower.isNotBlank() &&
+                (prodNameLower.contains(itemNameLower) || itemNameLower.contains(prodNameLower))
+            if (matchesId || matchesName) {
+                shoppingListDao.setChecked(item.id, true)
+            }
+        }
+    }
+
+    suspend fun restoreCartItem(item: CartItem) {
+        cartDao.upsertCartItem(
+            CartItemEntity(
+                id = item.id,
+                productId = item.productId,
+                name = item.name,
+                nameKn = item.nameKn,
+                brand = item.brand,
+                barcode = item.barcode,
+                categoryName = item.category.name,
+                unitLabel = item.unitLabel,
+                unitPriceInr = item.unitPriceInr,
+                mrpInr = item.mrpInr,
+                quantity = item.quantity.coerceAtLeast(1),
+                isLooseGrocery = item.isLooseGrocery,
+                weightKg = item.weightKg
+            )
+        )
+    }
+
+    suspend fun addShoppingListItem(
+        name: String,
+        quantityHint: String = "1",
+        linkedProductId: String? = null
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        val entity = ShoppingListItemEntity(
+            id = "sl_${System.currentTimeMillis()}_${(100..999).random()}",
+            name = cleanName,
+            linkedProductId = linkedProductId,
+            quantityHint = quantityHint.trim().ifBlank { "1" },
+            isChecked = false,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        shoppingListDao.upsertItem(entity)
+    }
+
+    suspend fun toggleShoppingListItem(itemId: String, checked: Boolean) {
+        shoppingListDao.setChecked(itemId, checked)
+    }
+
+    suspend fun deleteShoppingListItem(itemId: String) {
+        shoppingListDao.deleteById(itemId)
+    }
+
+    suspend fun clearCheckedShoppingListItems() {
+        shoppingListDao.clearChecked()
     }
 
     suspend fun updateCartItemQuantity(cartItemId: String, delta: Int) {
@@ -235,8 +338,10 @@ class QuickPayRepository(
         return addedCount
     }
 
-    suspend fun removeCartItem(cartItemId: String) {
+    suspend fun removeCartItem(cartItemId: String): CartItem? {
+        val existing = cartDao.getCartItemById(cartItemId)?.toDomain()
         cartDao.deleteById(cartItemId)
+        return existing
     }
 
     suspend fun clearCart() {
@@ -369,11 +474,13 @@ class QuickPayRepository(
     suspend fun setLanguage(language: AppLanguage) = preferencesDataStore.setLanguage(language)
     suspend fun setBudgetInr(budget: Double) = preferencesDataStore.setBudgetInr(budget)
     suspend fun setNotificationsEnabled(enabled: Boolean) = preferencesDataStore.setNotificationsEnabled(enabled)
+    suspend fun setScanFeedbackEnabled(enabled: Boolean) = preferencesDataStore.setScanFeedbackEnabled(enabled)
 
     suspend fun resetDemoData() {
         cartDao.clearCart()
         transactionDao.clearTransactions()
         notificationDao.clearNotifications()
+        shoppingListDao.clearAll()
         productDao.insertAll(SeedCatalog.products.map { it.toEntity() })
         preferencesDataStore.resetDemoPreferences()
         seedInitialDemoData()
@@ -592,5 +699,14 @@ class QuickPayRepository(
         timestampMillis = timestampMillis,
         typeName = type.name,
         isRead = isRead
+    )
+
+    private fun ShoppingListItemEntity.toDomain(): ShoppingListItem = ShoppingListItem(
+        id = id,
+        name = name,
+        linkedProductId = linkedProductId,
+        quantityHint = quantityHint,
+        isChecked = isChecked,
+        createdAtMillis = createdAtMillis
     )
 }

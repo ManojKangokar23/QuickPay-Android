@@ -10,7 +10,11 @@ import com.example.models.ExitPassStatus
 import com.example.models.PaymentMethod
 import com.example.repository.ExitVerificationOutcome
 import com.example.repository.QuickPayRepository
+import com.example.utils.EnglishStrings
+import com.example.utils.KannadaStrings
+import com.example.utils.PdfReceiptGenerator
 import com.example.utils.QrCodeUtils
+import com.example.utils.ScanFeedbackUtils
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -41,6 +45,7 @@ class ExampleRobolectricTest {
             cartDao = db.cartDao(),
             transactionDao = db.transactionDao(),
             notificationDao = db.notificationDao(),
+            shoppingListDao = db.shoppingListDao(),
             preferencesDataStore = UserPreferencesDataStore(context)
         )
     }
@@ -123,5 +128,81 @@ class ExampleRobolectricTest {
         }
         val unknown = QrCodeUtils.generateLinearBarcodeImageBitmap("9999999999999")
         assertTrue(unknown.bitmap.width > 0 && unknown.bitmap.height > 0)
+    }
+
+    @Test
+    fun shoppingList_autoChecksOnAdd_andCartUndoRestoresRemovedItem() = runTest {
+        repository.ensureSeeded()
+        val initialList = repository.shoppingListFlow.first()
+        assertTrue(initialList.size >= 3)
+
+        // Add custom item matching "Amul Butter"
+        repository.addShoppingListItem("Bread", "1 loaf")
+        val afterCustom = repository.shoppingListFlow.first()
+        assertTrue(afterCustom.any { it.name == "Bread" && !it.isChecked })
+
+        // Adding Amul Taaza Toned Milk auto-checks linked seeded item
+        val milk = repository.findProductByBarcode("8901262010016")!!
+        repository.addPackagedProductToCart(milk, 2)
+        val afterMilkScan = repository.shoppingListFlow.first()
+        assertTrue(afterMilkScan.first { it.linkedProductId == milk.id }.isChecked)
+
+        // Clear checked removes Milk from list
+        repository.clearCheckedShoppingListItems()
+        val afterClear = repository.shoppingListFlow.first()
+        assertTrue(afterClear.none { it.linkedProductId == milk.id })
+
+        // Remove cart item and restore it (Undo)
+        val removed = repository.removeCartItem(milk.id)!!
+        assertEquals(2, removed.quantity)
+        assertTrue(repository.cartItemsFlow.first().isEmpty())
+
+        repository.restoreCartItem(removed)
+        val restored = repository.cartItemsFlow.first()
+        assertEquals(1, restored.size)
+        assertEquals(2, restored.first().quantity)
+    }
+
+    @Test
+    fun pdfReceiptGenerator_createsNonEmptyPdfFile() = runTest {
+        repository.ensureSeeded()
+        val atta = repository.findProductByBarcode("8901725121105")!!
+        repository.addPackagedProductToCart(atta, 1)
+        val cart = repository.cartItemsFlow.first()
+        val summary = QuickPayRepository.calculateCartSummary(cart)
+        val tx = repository.completeSimulatedPayment(
+            cartItems = cart,
+            summary = summary,
+            storeName = "QuickMart Supermarket",
+            storeLocation = "Gokulam, Mysuru, Karnataka",
+            paymentMethod = PaymentMethod.UPI
+        )
+
+        val pdfFile = PdfReceiptGenerator.generateReceiptPdf(context, tx)
+        assertTrue(pdfFile.exists())
+        assertTrue(pdfFile.length() > 0L)
+        assertTrue(pdfFile.name.endsWith(".pdf"))
+    }
+
+    @Test
+    fun scanFeedbackPreference_persistsAndHelperRunsSafely() = runTest {
+        repository.setScanFeedbackEnabled(false)
+        assertEquals(false, repository.preferencesFlow.first().scanFeedbackEnabled)
+        repository.setScanFeedbackEnabled(true)
+        assertEquals(true, repository.preferencesFlow.first().scanFeedbackEnabled)
+        ScanFeedbackUtils.triggerScanFeedback(enabled = true, hapticFeedback = null)
+        ScanFeedbackUtils.triggerScanFeedback(enabled = false, hapticFeedback = null)
+    }
+
+    @Test
+    fun kannadaStrings_haveAllNewLocalizedFieldsPopulated() {
+        assertTrue(KannadaStrings.shoppingListTitle.isNotBlank())
+        assertTrue(KannadaStrings.sharePdfReceipt.isNotBlank())
+        assertTrue(KannadaStrings.scanFeedbackLabel.isNotBlank())
+        assertTrue(KannadaStrings.undoLabel.isNotBlank())
+        assertTrue(KannadaStrings.exitArchTitle.isNotBlank())
+        assertTrue(KannadaStrings.exitLayerQrTitle.isNotBlank())
+        assertTrue(KannadaStrings.exitTechLimitations.isNotBlank())
+        assertTrue(EnglishStrings.shoppingListTitle != KannadaStrings.shoppingListTitle)
     }
 }

@@ -22,21 +22,26 @@ class QuickPayUiRobolectricTest {
 
     @Test
     fun fullDemoJourney_onboardingLoginHomeKannadaAndThemeSwitch_workSmoothly() {
-        // Wait for Splash delay + DB seed to reach Onboarding
+        // Wait for Splash delay + DB seed to reach Onboarding, Login, or Home (order-independent across tests)
         composeRule.waitUntil(timeoutMillis = 6_000L) {
-            composeRule.onAllNodesWithTag("onboarding_skip_btn").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("onboarding_skip_btn").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithTag("demo_login_btn").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithTag("hero_start_shopping_btn").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
 
-        // Skip Onboarding -> Login screen
-        composeRule.onNodeWithTag("onboarding_skip_btn").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.waitUntil(timeoutMillis = 3_000L) {
-            composeRule.onAllNodesWithTag("demo_login_btn").fetchSemanticsNodes().isNotEmpty()
+        if (composeRule.onAllNodesWithTag("onboarding_skip_btn").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("onboarding_skip_btn").performClick()
+            composeRule.waitForIdle()
         }
-        composeRule.onNodeWithTag("demo_login_btn").performScrollTo().performClick()
-        composeRule.waitForIdle()
+
+        if (composeRule.onAllNodesWithTag("hero_start_shopping_btn").fetchSemanticsNodes().isEmpty()) {
+            composeRule.waitUntil(timeoutMillis = 3_000L) {
+                composeRule.onAllNodesWithTag("demo_login_btn").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("demo_login_btn").performScrollTo().performClick()
+            composeRule.waitForIdle()
+        }
 
         // Home Dashboard should appear
         composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -81,5 +86,35 @@ class QuickPayUiRobolectricTest {
         }
         composeRule.onNodeWithTag("scanned_product_card").assertIsDisplayed()
         composeRule.onNodeWithText("Amul Taaza Toned Milk").assertIsDisplayed()
+        composeRule.onNodeWithTag("scanner_budget_tracker").assertIsDisplayed()
+
+        // Add scanned product to cart, verify it appears, remove and Undo
+        composeRule.onNodeWithTag("scanner_add_to_cart_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_cart").performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodesWithTag("remove_cart_item_p_amul_milk").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("remove_cart_item_p_amul_milk").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodesWithTag("remove_cart_item_p_amul_milk").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodesWithTag("snackbar_undo_btn").fetchSemanticsNodes().isNotEmpty() ||
+                runCatching { composeRule.onNodeWithText("Undo").assertIsDisplayed(); true }.getOrDefault(false)
+        }
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodesWithTag("remove_cart_item_p_amul_milk").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Amul Taaza Toned Milk").assertIsDisplayed()
+
+        // Navigate back to Home -> Shopping List
+        composeRule.onNodeWithTag("tab_home").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_shopping_list_card").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shopping_list_add_btn").assertIsDisplayed()
     }
 }

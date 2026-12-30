@@ -77,10 +77,14 @@ import com.example.models.AppLanguage
 import com.example.models.Product
 import com.example.ui.theme.BrandDeepPurple
 import com.example.ui.theme.BrandElectricBlue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.example.components.BudgetTrackerCard
 import com.example.ui.theme.BrandError
 import com.example.ui.theme.BrandSuccess
 import com.example.utils.FormatUtils
 import com.example.utils.LocalAppStrings
+import com.example.utils.ScanFeedbackUtils
 import com.example.viewmodel.QuickPayUiState
 import kotlin.math.roundToInt
 
@@ -93,11 +97,13 @@ fun SmartBarcodeScannerScreen(
     onClearScanResult: () -> Unit,
     onOpenWeighingScale: () -> Unit,
     onOpenDemoBarcodes: () -> Unit,
+    onEditBudget: (Double) -> Unit,
     onCancel: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val lang = uiState.preferences.language
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -109,6 +115,16 @@ fun SmartBarcodeScannerScreen(
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var manualBarcode by remember { mutableStateOf("") }
     var addedSuccessBanner by remember { mutableStateOf<String?>(null) }
+
+    val scanFeedbackEnabled = uiState.preferences.scanFeedbackEnabled
+    LaunchedEffect(uiState.lastScannedProduct?.id) {
+        if (uiState.lastScannedProduct != null) {
+            ScanFeedbackUtils.triggerScanFeedback(
+                enabled = scanFeedbackEnabled,
+                hapticFeedback = hapticFeedback
+            )
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -254,6 +270,13 @@ fun SmartBarcodeScannerScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
+        BudgetTrackerCard(
+            spentInr = uiState.cartSummary.finalPayableInr,
+            budgetInr = uiState.preferences.shoppingBudgetInr,
+            onEditBudget = onEditBudget,
+            modifier = Modifier.testTag("scanner_budget_tracker")
+        )
+
         if (addedSuccessBanner != null) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -310,6 +333,10 @@ fun SmartBarcodeScannerScreen(
                                     onOpenWeighingScale()
                                 } else {
                                     onAddScannedProduct(found)
+                                    ScanFeedbackUtils.triggerScanFeedback(
+                                        enabled = scanFeedbackEnabled,
+                                        hapticFeedback = hapticFeedback
+                                    )
                                     addedSuccessBanner = "$foundName added to cart!"
                                     onClearScanResult()
                                 }

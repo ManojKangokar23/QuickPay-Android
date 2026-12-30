@@ -69,3 +69,16 @@ class DemoPosCatalogSyncAdapter : PosCatalogSyncAdapter {
     override fun syncStatusSummary(storeId: String, catalog: List<Product>): String =
         "Local POS Sync Active • ${catalog.size} SKUs cached offline"
 }
+
+/**
+ * Abstraction for QR exit-pass signing and verification.
+ * Prototype mode uses a local demo HMAC key; production deployments MUST perform signing
+ * server-side with private keys kept off client devices.
+ */
+interface ExitPassSigner {
+    fun isServerBacked(): Boolean
+}
+
+class DemoLocalExitPassSigner : ExitPassSigner {
+    override fun isServerBacked(): Boolean = false
+}

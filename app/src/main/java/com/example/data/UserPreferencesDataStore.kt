@@ -33,7 +33,8 @@ data class UserPreferencesState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val shoppingBudgetInr: Double = 2000.0,
-    val notificationsEnabled: Boolean = true
+    val notificationsEnabled: Boolean = true,
+    val scanFeedbackEnabled: Boolean = true
 )
 
 class UserPreferencesDataStore(private val context: Context) {
@@ -50,6 +51,7 @@ class UserPreferencesDataStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val BUDGET_INR = doublePreferencesKey("budget_inr")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val SCAN_FEEDBACK_ENABLED = booleanPreferencesKey("scan_feedback_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferencesState> = context.quickPayDataStore.data.map { prefs ->
@@ -68,7 +70,8 @@ class UserPreferencesDataStore(private val context: Context) {
             themeMode = runCatching { ThemeMode.valueOf(themeName) }.getOrDefault(ThemeMode.SYSTEM),
             language = runCatching { AppLanguage.valueOf(langName) }.getOrDefault(AppLanguage.ENGLISH),
             shoppingBudgetInr = prefs[Keys.BUDGET_INR] ?: 2000.0,
-            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            scanFeedbackEnabled = prefs[Keys.SCAN_FEEDBACK_ENABLED] ?: true
         )
     }
 
@@ -118,11 +121,16 @@ class UserPreferencesDataStore(private val context: Context) {
         context.quickPayDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
     }
 
+    suspend fun setScanFeedbackEnabled(enabled: Boolean) {
+        context.quickPayDataStore.edit { it[Keys.SCAN_FEEDBACK_ENABLED] = enabled }
+    }
+
     suspend fun resetDemoPreferences() {
         context.quickPayDataStore.edit { prefs ->
             prefs[Keys.SELECTED_STORE_ID] = "store_mysuru"
             prefs[Keys.BUDGET_INR] = 2000.0
             prefs[Keys.NOTIFICATIONS_ENABLED] = true
+            prefs[Keys.SCAN_FEEDBACK_ENABLED] = true
         }
     }
 }

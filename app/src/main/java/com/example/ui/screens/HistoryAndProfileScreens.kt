@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
+import com.example.utils.PdfReceiptGenerator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -119,8 +121,8 @@ fun PurchaseHistoryScreen(
         if (transactions.isEmpty()) {
             EmptyStateView(
                 icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                title = "No Purchases Yet",
-                subtitle = "Scan products and complete a simulated checkout to see your digital receipts here.",
+                title = strings.noPurchasesTitle,
+                subtitle = strings.noPurchasesSubtitle,
                 actionLabel = strings.startShopping,
                 onAction = onStartShopping
             )
@@ -228,8 +230,8 @@ fun DigitalReceiptScreen(
     if (transaction == null) {
         EmptyStateView(
             icon = Icons.AutoMirrored.Filled.ReceiptLong,
-            title = "Receipt Not Found",
-            subtitle = "Select a transaction from your purchase history.",
+            title = strings.receiptNotFoundTitle,
+            subtitle = strings.receiptNotFoundSubtitle,
             actionLabel = "Back",
             onAction = onBack
         )
@@ -391,6 +393,21 @@ fun DigitalReceiptScreen(
             }
         }
 
+        Button(
+            onClick = {
+                PdfReceiptGenerator.shareReceiptPdf(context, transaction)
+            },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("receipt_share_pdf_btn")
+        ) {
+            Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(strings.sharePdfReceipt)
+        }
+
         OutlinedButton(
             onClick = { onReorder(transaction) },
             shape = RoundedCornerShape(50),
@@ -412,6 +429,7 @@ fun ProfileAndSettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onToggleScanFeedback: (Boolean) -> Unit,
     onOpenDemoBarcodes: () -> Unit,
     onResetDemo: () -> Unit,
     onLogout: () -> Unit
@@ -582,6 +600,19 @@ fun ProfileAndSettingsScreen(
                     Switch(
                         checked = uiState.preferences.notificationsEnabled,
                         onCheckedChange = onToggleNotifications
+                    )
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(strings.scanFeedbackLabel, style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = uiState.preferences.scanFeedbackEnabled,
+                        onCheckedChange = onToggleScanFeedback,
+                        modifier = Modifier.testTag("scan_feedback_switch")
                     )
                 }
                 HorizontalDivider()

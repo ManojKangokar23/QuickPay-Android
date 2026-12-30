@@ -23,6 +23,7 @@ import com.example.models.PriceSortOrder
 import com.example.models.Product
 import com.example.models.ProductCategory
 import com.example.models.PurchaseTransaction
+import com.example.models.ShoppingListItem
 import com.example.models.StoreInfo
 import com.example.models.ThemeMode
 import com.example.repository.ExitVerificationOutcome
@@ -51,6 +52,8 @@ data class QuickPayUiState(
     val cartSummary: CartSummary = QuickPayRepository.calculateCartSummary(emptyList()),
     val transactions: List<PurchaseTransaction> = emptyList(),
     val notifications: List<AppNotification> = emptyList(),
+    val shoppingList: List<ShoppingListItem> = emptyList(),
+    val pendingShoppingListCount: Int = 0,
     val unreadNotificationsCount: Int = 0,
     val totalPurchasesCount: Int = 0,
     val totalAmountSpentInr: Double = 0.0,
@@ -68,7 +71,9 @@ data class QuickPayUiState(
     val activeExitPassTxId: String? = null,
     val activeExitPass: PurchaseTransaction? = null,
     val verificationOutcome: ExitVerificationOutcome? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val snackbarActionLabel: String? = null,
+    val canUndoCartRemoval: Boolean = false
 )
 
 private data class TransientUiState(
@@ -83,7 +88,9 @@ private data class TransientUiState(
     val lastScannedBarcodeNotFound: String? = null,
     val activeExitPassTxId: String? = null,
     val verificationOutcome: ExitVerificationOutcome? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val snackbarActionLabel: String? = null,
+    val lastRemovedCartItem: CartItem? = null
 )
 
 class QuickPayViewModel(application: Application) : AndroidViewModel(application) {
@@ -97,6 +104,7 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
         cartDao = database.cartDao(),
         transactionDao = database.transactionDao(),
         notificationDao = database.notificationDao(),
+        shoppingListDao = database.shoppingListDao(),
         preferencesDataStore = preferencesDataStore,
         paymentGateway = SimulatedUpiGatewayAdapter()
     )
@@ -124,12 +132,16 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
     private var prevNotifsRef: List<AppNotification>? = null
     private var cachedUnreadCount: Int = 0
 
+    private var prevShoppingListRef: List<ShoppingListItem>? = null
+    private var cachedPendingShoppingCount: Int = 0
+
     val uiState: StateFlow<QuickPayUiState> = combine(
         repository.preferencesFlow,
         repository.productsFlow,
         repository.cartItemsFlow,
         repository.transactionsFlow,
         repository.notificationsFlow,
+        repository.shoppingListFlow,
         transientState
     ) { arr ->
         val prefs = arr[0] as UserPreferencesState
@@ -141,7 +153,9 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
         val txs = arr[3] as List<PurchaseTransaction>
         @Suppress("UNCHECKED_CAST")
         val notifs = arr[4] as List<AppNotification>
-        val local = arr[5] as TransientUiState
+        @Suppress("UNCHECKED_CAST")
+        val shoppingList = arr[5] as List<ShoppingListItem>
+        val local = arr[6] as TransientUiState
 
         val store = SeedCatalog.storesById[prefs.selectedStoreId]
             ?: SeedCatalog.demoStores.first()
@@ -175,6 +189,11 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
             prevNotifsRef = notifs
         }
 
+        if (shoppingList !== prevShoppingListRef) {
+            cachedPendingShoppingCount = shoppingList.count { !it.isChecked }
+            prevShoppingListRef = shoppingList
+        }
+
         val activePass = txs.firstOrNull { it.txId == local.activeExitPassTxId } ?: txs.firstOrNull()
         val selectedScale = cachedScaleDevices.firstOrNull { it.deviceId == local.selectedScaleDeviceId }
             ?: cachedScaleDevices.firstOrNull()
@@ -189,6 +208,8 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
             cartSummary = cachedCartSummary,
             transactions = txs,
             notifications = notifs,
+            shoppingList = shoppingList,
+            pendingShoppingListCount = cachedPendingShoppingCount,
             unreadNotificationsCount = cachedUnreadCount,
             totalPurchasesCount = txs.size,
             totalAmountSpentInr = cachedTotalSpent,
@@ -206,7 +227,9 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
             activeExitPassTxId = local.activeExitPassTxId,
             activeExitPass = activePass,
             verificationOutcome = local.verificationOutcome,
-            snackbarMessage = local.snackbarMessage
+            snackbarMessage = local.snackbarMessage,
+            snackbarActionLabel = local.snackbarActionLabel,
+            canUndoCartRemoval = local.lastRemovedCartItem != null
         )
     }
         .distinctUntilChanged()
@@ -395,7 +418,57 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
 
     fun removeCartItem(cartItemId: String) {
         viewModelScope.launch {
-            repository.removeCartItem(cartItemId)
+            val removed = repository.removeCartItem(cartItemId)
+            if (removed != null) {
+                val label = removed.localizedName(uiState.value.preferences.language)
+                transientState.update {
+                    it.copy(
+                        lastRemovedCartItem = removed,
+                        snackbarMessage = "Removed $label",
+                        snackbarActionLabel = "Undo"
+                    )
+                }
+            }
+        }
+    }
+
+    fun undoLastCartRemoval() {
+        val removed = transientState.value.lastRemovedCartItem ?: return
+        viewModelScope.launch {
+            repository.restoreCartItem(removed)
+            transientState.update {
+                it.copy(
+                    lastRemovedCartItem = null,
+                    snackbarMessage = "Restored ${removed.localizedName(uiState.value.preferences.language)}",
+                    snackbarActionLabel = null
+                )
+            }
+        }
+    }
+
+    fun addShoppingListItem(name: String, quantityHint: String = "1", linkedProductId: String? = null) {
+        viewModelScope.launch {
+            repository.addShoppingListItem(name, quantityHint, linkedProductId)
+            showMessage("Added to shopping list")
+        }
+    }
+
+    fun toggleShoppingListItem(itemId: String, checked: Boolean) {
+        viewModelScope.launch {
+            repository.toggleShoppingListItem(itemId, checked)
+        }
+    }
+
+    fun deleteShoppingListItem(itemId: String) {
+        viewModelScope.launch {
+            repository.deleteShoppingListItem(itemId)
+        }
+    }
+
+    fun clearCheckedShoppingListItems() {
+        viewModelScope.launch {
+            repository.clearCheckedShoppingListItems()
+            showMessage("Cleared checked items")
         }
     }
 
@@ -444,6 +517,12 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setScanFeedbackEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setScanFeedbackEnabled(enabled)
         }
     }
 
@@ -504,10 +583,10 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun showMessage(message: String) {
-        transientState.update { it.copy(snackbarMessage = message) }
+        transientState.update { it.copy(snackbarMessage = message, snackbarActionLabel = null) }
     }
 
     fun clearMessage() {
-        transientState.update { it.copy(snackbarMessage = null) }
+        transientState.update { it.copy(snackbarMessage = null, snackbarActionLabel = null) }
     }
 }

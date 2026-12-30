@@ -155,14 +155,52 @@ interface NotificationDao {
     suspend fun clearNotifications()
 }
 
+@Entity(
+    tableName = "shopping_list_items",
+    indices = [Index(value = ["linkedProductId"]), Index(value = ["createdAtMillis"])]
+)
+data class ShoppingListItemEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val linkedProductId: String?,
+    val quantityHint: String,
+    val isChecked: Boolean,
+    val createdAtMillis: Long
+)
+
+@Dao
+interface ShoppingListDao {
+    @Query("SELECT * FROM shopping_list_items ORDER BY isChecked ASC, createdAtMillis DESC")
+    fun observeShoppingList(): Flow<List<ShoppingListItemEntity>>
+
+    @Query("SELECT * FROM shopping_list_items WHERE isChecked = 0")
+    suspend fun getUncheckedItems(): List<ShoppingListItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertItem(item: ShoppingListItemEntity)
+
+    @Query("UPDATE shopping_list_items SET isChecked = :checked WHERE id = :id")
+    suspend fun setChecked(id: String, checked: Boolean)
+
+    @Query("DELETE FROM shopping_list_items WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM shopping_list_items WHERE isChecked = 1")
+    suspend fun clearChecked()
+
+    @Query("DELETE FROM shopping_list_items")
+    suspend fun clearAll()
+}
+
 @Database(
     entities = [
         ProductEntity::class,
         CartItemEntity::class,
         PurchaseTransactionEntity::class,
-        NotificationEntity::class
+        NotificationEntity::class,
+        ShoppingListItemEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class QuickPayDatabase : RoomDatabase() {
@@ -170,6 +208,7 @@ abstract class QuickPayDatabase : RoomDatabase() {
     abstract fun cartDao(): CartDao
     abstract fun transactionDao(): TransactionDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun shoppingListDao(): ShoppingListDao
 
     companion object {
         @Volatile

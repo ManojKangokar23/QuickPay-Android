@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,8 +65,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,6 +110,7 @@ import com.example.utils.LocalAppStrings
 import com.example.viewmodel.QuickPayUiState
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DigitalCartScreen(
     uiState: QuickPayUiState,
@@ -211,99 +216,131 @@ fun DigitalCartScreen(
                     key = { it.id },
                     contentType = { if (it.isLooseGrocery) "cart_loose" else "cart_packaged" }
                 ) { item ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (item.isLooseGrocery) BrandElectricBlue.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { target ->
+                            if (target == SwipeToDismissBoxValue.EndToStart) {
+                                onRemoveItem(item.id)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    )
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        enableDismissFromStartToEnd = false,
+                        backgroundContent = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(BrandError.copy(alpha = 0.9f))
+                                    .padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.CenterEnd
                             ) {
-                                ProductThumbnailBadge(category = item.category, productId = item.productId, size = 50.dp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.localizedName(lang),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = item.unitLabel,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (item.isLooseGrocery) BrandElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "Unit: ${FormatUtils.formatInr(item.unitPriceInr)} • Subtotal: ${FormatUtils.formatInr(item.subtotalInr)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { onUpdateQuantity(item.id, -1) }
-                                        ) {
-                                            Icon(Icons.Filled.Remove, "Decrease quantity", modifier = Modifier.size(18.dp))
-                                        }
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = "Swipe to remove",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (item.isLooseGrocery) BrandElectricBlue.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ProductThumbnailBadge(category = item.category, productId = item.productId, size = 50.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${item.quantity}",
+                                            text = item.localizedName(lang),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        IconButton(
-                                            onClick = { onUpdateQuantity(item.id, 1) }
-                                        ) {
-                                            Icon(Icons.Filled.Add, "Increase quantity", modifier = Modifier.size(18.dp))
-                                        }
+                                        Text(
+                                            text = item.unitLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (item.isLooseGrocery) BrandElectricBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Unit: ${FormatUtils.formatInr(item.unitPriceInr)} • Subtotal: ${FormatUtils.formatInr(item.subtotalInr)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                    TextButton(
-                                        onClick = { onRemoveItem(item.id) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Icon(Icons.Filled.DeleteOutline, null, tint = BrandError, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(2.dp))
-                                        Text("Remove", style = MaterialTheme.typography.labelSmall, color = BrandError)
+
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onUpdateQuantity(item.id, -1) }
+                                            ) {
+                                                Icon(Icons.Filled.Remove, "Decrease quantity", modifier = Modifier.size(18.dp))
+                                            }
+                                            Text(
+                                                text = "${item.quantity}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            IconButton(
+                                                onClick = { onUpdateQuantity(item.id, 1) }
+                                            ) {
+                                                Icon(Icons.Filled.Add, "Increase quantity", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { onRemoveItem(item.id) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                            modifier = Modifier.testTag("remove_cart_item_${item.productId}")
+                                        ) {
+                                            Icon(Icons.Filled.DeleteOutline, null, tint = BrandError, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(2.dp))
+                                            Text(strings.removePromoLabel, style = MaterialTheme.typography.labelSmall, color = BrandError)
+                                        }
                                     }
                                 }
-                            }
 
-                            // Direct loose grocery weight fine-tuning (-0.25 kg / +0.25 kg)
-                            if (item.isLooseGrocery) {
-                                HorizontalDivider()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Weight: ${FormatUtils.formatWeightDisplay(item.weightKg ?: 1.0)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = BrandElectricBlue,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = { onAdjustLooseWeight(item.id, -0.25) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            shape = RoundedCornerShape(50),
-                                            modifier = Modifier.testTag("loose_weight_minus_${item.productId}")
-                                        ) {
-                                            Text("-0.25 kg", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onAdjustLooseWeight(item.id, 0.25) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            shape = RoundedCornerShape(50),
-                                            modifier = Modifier.testTag("loose_weight_plus_${item.productId}")
-                                        ) {
-                                            Text("+0.25 kg", style = MaterialTheme.typography.labelSmall)
+                                // Direct loose grocery weight fine-tuning (-0.25 kg / +0.25 kg)
+                                if (item.isLooseGrocery) {
+                                    HorizontalDivider()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Weight: ${FormatUtils.formatWeightDisplay(item.weightKg ?: 1.0)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = BrandElectricBlue,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = { onAdjustLooseWeight(item.id, -0.25) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.testTag("loose_weight_minus_${item.productId}")
+                                            ) {
+                                                Text("-0.25 kg", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onAdjustLooseWeight(item.id, 0.25) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.testTag("loose_weight_plus_${item.productId}")
+                                            ) {
+                                                Text("+0.25 kg", style = MaterialTheme.typography.labelSmall)
+                                            }
                                         }
                                     }
                                 }
@@ -755,14 +792,14 @@ fun QrExitPassScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.ReceiptLong, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("View Receipt")
+                Text(strings.viewReceiptLabel)
             }
             OutlinedButton(
                 onClick = onDoneHome,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Back Home")
+                Text(strings.backHomeLabel)
             }
         }
     }
@@ -1039,13 +1076,13 @@ fun ExitVerificationScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Security, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("Security Verification Architecture (Demo)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(strings.exitArchTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
-                SecurityLayerLine(Icons.Filled.QrCode2, "HMAC-Signed QR Payment Verification", "Verifies cryptographic signature, paid transaction reference, item count, and single-use redemption.")
-                SecurityLayerLine(Icons.Filled.Sensors, "Compatible EAS Gate Concept", "Detects active compatible security tags on tagged merchandise.")
-                SecurityLayerLine(Icons.Filled.Memory, "Compatible RFID Integration", "Supports future RFID tag readers for rapid multi-item gate checks.")
-                SecurityLayerLine(Icons.AutoMirrored.Filled.FactCheck, "Random Physical Inspection", "Risk-scored spot checks at exit deter unscanned items.")
-                SecurityLayerLine(Icons.Filled.NotificationsActive, "Staff Intervention", "Manual review when QR is tampered, invalid, expired, or gate alerts trigger.")
+                SecurityLayerLine(Icons.Filled.QrCode2, strings.exitLayerQrTitle, strings.exitLayerQrDesc)
+                SecurityLayerLine(Icons.Filled.Sensors, strings.exitLayerEasTitle, strings.exitLayerEasDesc)
+                SecurityLayerLine(Icons.Filled.Memory, strings.exitLayerRfidTitle, strings.exitLayerRfidDesc)
+                SecurityLayerLine(Icons.AutoMirrored.Filled.FactCheck, strings.exitLayerAuditTitle, strings.exitLayerAuditDesc)
+                SecurityLayerLine(Icons.Filled.NotificationsActive, strings.exitLayerStaffTitle, strings.exitLayerStaffDesc)
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1057,7 +1094,7 @@ fun ExitVerificationScreen(
                         Icon(Icons.Filled.Warning, null, tint = BrandWarning, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Technical Limitations: A payment QR code alone cannot detect unscanned physical products. Traditional EAS gates only detect active compatible tags, and RFID requires compatible tags and reader hardware.",
+                            text = strings.exitTechLimitations,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
