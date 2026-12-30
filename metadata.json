@@ -1,0 +1,6 @@
+{
+  "name": "QuickPay",
+  "description": "Smart supermarket self-checkout prototype with barcode scanning, simulated weighing scale, budget tracker, UPI demo payment, and QR exit pass.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">QuickPay</string>
+    <string name="cd_quickpay_logo">QuickPay basket and lightning scan logo</string>
+    <string name="cd_hero_visual">Modern supermarket aisle smart self-checkout</string>
+</resources>
