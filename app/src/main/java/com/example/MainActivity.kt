@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.navigation.QuickPayAppScaffold
@@ -21,7 +22,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: QuickPayViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val appStrings = stringsForLanguage(uiState.preferences.language)
+            val appStrings = remember(uiState.preferences.language) {
+                stringsForLanguage(uiState.preferences.language)
+            }
 
             QuickPayTheme(themeMode = uiState.preferences.themeMode) {
                 CompositionLocalProvider(LocalAppStrings provides appStrings) {

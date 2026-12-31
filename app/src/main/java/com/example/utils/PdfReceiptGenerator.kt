@@ -19,6 +19,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 /**
  * Generates a branded QuickPay PDF receipt with itemized table, totals, and scannable QR exit pass.
@@ -28,11 +29,14 @@ object PdfReceiptGenerator {
     private const val PAGE_WIDTH = 595 // A4 width in points (72 dpi)
     private const val PAGE_HEIGHT = 842 // A4 height in points
 
+    private const val MAX_CACHED_RECEIPTS = 10
+
     fun generateReceiptPdf(
         context: Context,
         transaction: PurchaseTransaction
     ): File {
         val receiptsDir = File(context.cacheDir, "receipts").apply { mkdirs() }
+        pruneOldReceipts(receiptsDir, MAX_CACHED_RECEIPTS - 1)
         val safeTxId = transaction.txId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val outputFile = File(receiptsDir, "quickpay_receipt_$safeTxId.pdf")
 
@@ -57,6 +61,17 @@ object PdfReceiptGenerator {
         return outputFile
     }
 
+    private fun pruneOldReceipts(dir: File, maxToKeep: Int) {
+        runCatching {
+            val files = dir.listFiles { file -> file.isFile && file.extension.equals("pdf", ignoreCase = true) }
+                ?: return
+            if (files.size <= maxToKeep) return
+            files.sortedByDescending { it.lastModified() }
+                .drop(maxToKeep)
+                .forEach { it.delete() }
+        }
+    }
+
     private fun writeFallbackPdf14(outputFile: File, tx: PurchaseTransaction) {
         val lines = buildList {
             add("QUICKPAY - Shop More. Wait Less.")
@@ -67,13 +82,13 @@ object PdfReceiptGenerator {
             add("Payment: ${tx.paymentMethod.title}")
             add("----------------------------------------")
             tx.items.take(20).forEach { item ->
-                add("${item.name} (${item.unitLabel} x ${item.quantity}) : INR ${"%.2f".format(item.lineTotalInr)}")
+                add("${item.name} (${item.unitLabel} x ${item.quantity}) : INR ${String.format(Locale.ROOT, "%.2f", item.lineTotalInr)}")
             }
             add("----------------------------------------")
-            add("Subtotal: INR ${"%.2f".format(tx.subtotalInr)}")
-            add("Demo GST (5%): INR ${"%.2f".format(tx.taxInr)}")
-            add("Discount: -INR ${"%.2f".format(tx.discountInr)}")
-            add("TOTAL PAID: INR ${"%.2f".format(tx.finalTotalInr)}")
+            add("Subtotal: INR ${String.format(Locale.ROOT, "%.2f", tx.subtotalInr)}")
+            add("Demo GST (5%): INR ${String.format(Locale.ROOT, "%.2f", tx.taxInr)}")
+            add("Discount: -INR ${String.format(Locale.ROOT, "%.2f", tx.discountInr)}")
+            add("TOTAL PAID: INR ${String.format(Locale.ROOT, "%.2f", tx.finalTotalInr)}")
             add("Exit Pass Status: ${tx.exitStatus.label}")
             add("QR Ref: ${tx.qrPayload.take(72)}")
         }
@@ -92,12 +107,13 @@ object PdfReceiptGenerator {
             }
             appendLine("ET")
         }
+        val streamBytes = escapedStream.toByteArray(Charsets.US_ASCII)
         val objects = listOf(
             "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
             "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
             "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $PAGE_WIDTH $PAGE_HEIGHT] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
             "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-            "5 0 obj\n<< /Length ${escapedStream.toByteArray(Charsets.US_ASCII).size} >>\nstream\n${escapedStream}endstream\nendobj\n"
+            "5 0 obj\n<< /Length ${streamBytes.size} >>\nstream\n${escapedStream}endstream\nendobj\n"
         )
         val pdfBytes = buildString {
             append("%PDF-1.4\n")
@@ -110,18 +126,18 @@ object PdfReceiptGenerator {
             append("xref\n0 ${objects.size + 1}\n")
             append("0000000000 65535 f \n")
             offsets.forEach { offset ->
-                append("%010d 00000 n \n".format(offset))
+                append(String.format(Locale.ROOT, "%010d 00000 n \n", offset))
             }
             append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xrefStart\n%%EOF\n")
         }
         outputFile.writeBytes(pdfBytes.toByteArray(Charsets.US_ASCII))
     }
 
-    fun shareReceiptPdf(
+    fun launchShareIntent(
         context: Context,
-        transaction: PurchaseTransaction
+        transaction: PurchaseTransaction,
+        pdfFile: File
     ): Result<Unit> = runCatching {
-        val pdfFile = generateReceiptPdf(context, transaction)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -134,6 +150,14 @@ object PdfReceiptGenerator {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(shareIntent, "Share QuickPay PDF Receipt"))
+    }
+
+    fun shareReceiptPdf(
+        context: Context,
+        transaction: PurchaseTransaction
+    ): Result<Unit> = runCatching {
+        val pdfFile = generateReceiptPdf(context, transaction)
+        launchShareIntent(context, transaction, pdfFile).getOrThrow()
     }
 
     private fun drawReceiptPage(canvas: Canvas, tx: PurchaseTransaction) {

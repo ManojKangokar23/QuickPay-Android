@@ -13,7 +13,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
  */
 object ScanFeedbackUtils {
 
+    private const val IDLE_RELEASE_MS = 10_000L
+
+    private val lock = Any()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private var toneGenerator: ToneGenerator? = null
+    private val releaseRunnable = Runnable { releaseToneGenerator() }
 
     fun triggerScanFeedback(
         enabled: Boolean,
@@ -28,11 +33,31 @@ object ScanFeedbackUtils {
 
     private fun playBeepTone() {
         runCatching {
-            val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
-            toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 95)
-            mainHandler.postDelayed({
-                runCatching { toneGen.release() }
-            }, 160L)
+            synchronized(lock) {
+                val gen = toneGenerator ?: ToneGenerator(AudioManager.STREAM_MUSIC, 65).also {
+                    toneGenerator = it
+                }
+                val started = gen.startTone(ToneGenerator.TONE_PROP_BEEP, 95)
+                if (!started) {
+                    releaseLocked()
+                    toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 65).also {
+                        it.startTone(ToneGenerator.TONE_PROP_BEEP, 95)
+                    }
+                }
+            }
+            mainHandler.removeCallbacks(releaseRunnable)
+            mainHandler.postDelayed(releaseRunnable, IDLE_RELEASE_MS)
+        }.onFailure {
+            releaseToneGenerator()
         }
+    }
+
+    private fun releaseToneGenerator() {
+        synchronized(lock) { releaseLocked() }
+    }
+
+    private fun releaseLocked() {
+        runCatching { toneGenerator?.release() }
+        toneGenerator = null
     }
 }

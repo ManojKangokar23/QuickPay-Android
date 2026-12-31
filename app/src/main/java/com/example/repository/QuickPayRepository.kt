@@ -5,6 +5,7 @@ import com.example.data.SeedCatalog
 import com.example.data.SimulatedUpiGatewayAdapter
 import com.example.data.UserPreferencesDataStore
 import com.example.data.UserPreferencesState
+import androidx.room.withTransaction
 import com.example.database.CartDao
 import com.example.database.CartItemEntity
 import com.example.database.NotificationDao
@@ -12,9 +13,11 @@ import com.example.database.NotificationEntity
 import com.example.database.ProductDao
 import com.example.database.ProductEntity
 import com.example.database.PurchaseTransactionEntity
+import com.example.database.QuickPayDatabase
 import com.example.database.ShoppingListDao
 import com.example.database.ShoppingListItemEntity
 import com.example.database.TransactionDao
+import java.util.Locale
 import com.example.models.AppLanguage
 import com.example.models.AppNotification
 import com.example.models.CartItem
@@ -53,8 +56,13 @@ class QuickPayRepository(
     private val notificationDao: NotificationDao,
     private val shoppingListDao: ShoppingListDao,
     private val preferencesDataStore: UserPreferencesDataStore,
-    private val paymentGateway: PaymentGatewayAdapter = SimulatedUpiGatewayAdapter()
+    private val paymentGateway: PaymentGatewayAdapter = SimulatedUpiGatewayAdapter(),
+    private val database: QuickPayDatabase? = null
 ) {
+
+    private suspend fun <T> runAtomic(block: suspend () -> T): T {
+        return database?.withTransaction { block() } ?: block()
+    }
 
     val preferencesFlow: Flow<UserPreferencesState> = preferencesDataStore.preferencesFlow
         .distinctUntilChanged()
@@ -85,9 +93,11 @@ class QuickPayRepository(
         .flowOn(Dispatchers.Default)
 
     suspend fun ensureSeeded() {
-        if (productDao.countProducts() == 0) {
-            productDao.insertAll(SeedCatalog.products.map { it.toEntity() })
-            seedInitialDemoData()
+        runAtomic {
+            if (productDao.countProducts() == 0) {
+                productDao.insertAll(SeedCatalog.products.map { it.toEntity() })
+                seedInitialDemoData()
+            }
         }
     }
 
@@ -173,7 +183,12 @@ class QuickPayRepository(
                 createdAtMillis = now - 100_000L
             )
         )
-        defaultList.forEach { shoppingListDao.upsertItem(it) }
+        shoppingListDao.upsertAll(defaultList)
+    }
+
+    suspend fun getCurrentCartSummary(appliedPromoCode: String? = null): CartSummary {
+        val currentItems = cartDao.getAllCartItemsOnce().map { it.toDomain() }
+        return calculateCartSummary(currentItems, appliedPromoCode)
     }
 
     suspend fun findProductByBarcode(barcode: String): Product? {
@@ -181,60 +196,65 @@ class QuickPayRepository(
     }
 
     suspend fun addPackagedProductToCart(product: Product, quantityToAdd: Int = 1) {
-        val existing = cartDao.getCartItemById(product.id)
-        val newQty = (existing?.quantity ?: 0) + quantityToAdd
-        cartDao.upsertCartItem(
-            CartItemEntity(
-                id = product.id,
-                productId = product.id,
-                name = product.name,
-                nameKn = product.nameKn,
-                brand = product.brand,
-                barcode = product.barcode,
-                categoryName = product.category.name,
-                unitLabel = product.unit,
-                unitPriceInr = product.priceInr,
-                mrpInr = product.mrpInr,
-                quantity = newQty.coerceAtLeast(1),
-                isLooseGrocery = false,
-                weightKg = null
+        runAtomic {
+            val existing = cartDao.getCartItemById(product.id)
+            val newQty = (existing?.quantity ?: 0) + quantityToAdd
+            cartDao.upsertCartItem(
+                CartItemEntity(
+                    id = product.id,
+                    productId = product.id,
+                    name = product.name,
+                    nameKn = product.nameKn,
+                    brand = product.brand,
+                    barcode = product.barcode,
+                    categoryName = product.category.name,
+                    unitLabel = product.unit,
+                    unitPriceInr = product.priceInr,
+                    mrpInr = product.mrpInr,
+                    quantity = newQty.coerceAtLeast(1),
+                    isLooseGrocery = false,
+                    weightKg = null
+                )
             )
-        )
-        autoCheckMatchingShoppingListItems(product)
+            autoCheckMatchingShoppingListItems(product)
+        }
     }
 
     suspend fun addLooseGroceryToCart(product: Product, weightKg: Double) {
         val cleanWeight = ((weightKg * 100.0).roundToInt() / 100.0).coerceIn(0.1, 25.0)
         val uniqueLineId = "${product.id}_w_${System.currentTimeMillis()}_${(10..99).random()}"
         val grams = (cleanWeight * 1000).roundToInt()
-        cartDao.upsertCartItem(
-            CartItemEntity(
-                id = uniqueLineId,
-                productId = product.id,
-                name = product.name,
-                nameKn = product.nameKn,
-                brand = product.brand,
-                barcode = product.barcode,
-                categoryName = product.category.name,
-                unitLabel = "%.2f kg (%d g) @ ₹%.0f/kg".format(cleanWeight, grams, product.priceInr),
-                unitPriceInr = product.priceInr,
-                mrpInr = product.mrpInr,
-                quantity = 1,
-                isLooseGrocery = true,
-                weightKg = cleanWeight
+        runAtomic {
+            cartDao.upsertCartItem(
+                CartItemEntity(
+                    id = uniqueLineId,
+                    productId = product.id,
+                    name = product.name,
+                    nameKn = product.nameKn,
+                    brand = product.brand,
+                    barcode = product.barcode,
+                    categoryName = product.category.name,
+                    unitLabel = String.format(Locale.ROOT, "%.2f kg (%d g) @ ₹%.0f/kg", cleanWeight, grams, product.priceInr),
+                    unitPriceInr = product.priceInr,
+                    mrpInr = product.mrpInr,
+                    quantity = 1,
+                    isLooseGrocery = true,
+                    weightKg = cleanWeight
+                )
             )
-        )
-        autoCheckMatchingShoppingListItems(product)
+            autoCheckMatchingShoppingListItems(product)
+        }
     }
 
     private suspend fun autoCheckMatchingShoppingListItems(product: Product) {
         val unchecked = shoppingListDao.getUncheckedItems()
-        val prodNameLower = product.name.lowercase()
+        if (unchecked.isEmpty()) return
         for (item in unchecked) {
-            val itemNameLower = item.name.trim().lowercase()
+            val trimmedItemName = item.name.trim()
             val matchesId = item.linkedProductId != null && item.linkedProductId == product.id
-            val matchesName = itemNameLower.isNotBlank() &&
-                (prodNameLower.contains(itemNameLower) || itemNameLower.contains(prodNameLower))
+            val matchesName = trimmedItemName.isNotEmpty() &&
+                (product.name.contains(trimmedItemName, ignoreCase = true) ||
+                    trimmedItemName.contains(product.name, ignoreCase = true))
             if (matchesId || matchesName) {
                 shoppingListDao.setChecked(item.id, true)
             }
@@ -311,7 +331,7 @@ class QuickPayRepository(
         cartDao.upsertCartItem(
             existing.copy(
                 weightKg = clamped,
-                unitLabel = "%.2f kg (%d g) @ ₹%.0f/kg".format(clamped, grams, existing.unitPriceInr)
+                unitLabel = String.format(Locale.ROOT, "%.2f kg (%d g) @ ₹%.0f/kg", clamped, grams, existing.unitPriceInr)
             )
         )
     }
@@ -393,19 +413,20 @@ class QuickPayRepository(
             exitStatus = ExitPassStatus.ACTIVE,
             qrPayload = payload
         )
-        transactionDao.insertTransaction(tx.toEntity())
-        cartDao.clearCart()
-
-        notificationDao.insertNotification(
-            AppNotification(
-                id = "notif_pay_$txId",
-                title = "Demo Payment Successful ($txId)",
-                message = "Signed QR Exit Pass generated for ${summary.totalItemCount} items. Proceed to Exit Verification.",
-                timestampMillis = now,
-                type = NotificationType.PAYMENT,
-                isRead = false
-            ).toEntity()
-        )
+        runAtomic {
+            transactionDao.insertTransaction(tx.toEntity())
+            cartDao.clearCart()
+            notificationDao.insertNotification(
+                AppNotification(
+                    id = "notif_pay_$txId",
+                    title = "Demo Payment Successful ($txId)",
+                    message = "Signed QR Exit Pass generated for ${summary.totalItemCount} items. Proceed to Exit Verification.",
+                    timestampMillis = now,
+                    type = NotificationType.PAYMENT,
+                    isRead = false
+                ).toEntity()
+            )
+        }
         return tx
     }
 
@@ -416,36 +437,38 @@ class QuickPayRepository(
             return ExitVerificationOutcome.Invalid(rawQrOrTxId)
         }
 
-        val entity = transactionDao.getByTxId(txId)
-        if (parsed.isSignedPayload && !parsed.signatureValid) {
-            return ExitVerificationOutcome.TamperedSignature(entity?.toDomain(), rawQrOrTxId)
-        }
-
-        val domain = entity?.toDomain()
-            ?: return ExitVerificationOutcome.Invalid(txId)
-
-        return when {
-            domain.exitStatus == ExitPassStatus.VERIFIED -> {
-                ExitVerificationOutcome.AlreadyRedeemed(domain)
+        return runAtomic {
+            val entity = transactionDao.getByTxId(txId)
+            if (parsed.isSignedPayload && !parsed.signatureValid) {
+                return@runAtomic ExitVerificationOutcome.TamperedSignature(entity?.toDomain(), rawQrOrTxId)
             }
-            System.currentTimeMillis() > domain.expiresAtMillis -> {
-                transactionDao.updateExitStatus(txId, ExitPassStatus.EXPIRED.name)
-                ExitVerificationOutcome.Expired(domain.copy(exitStatus = ExitPassStatus.EXPIRED))
-            }
-            else -> {
-                transactionDao.updateExitStatus(txId, ExitPassStatus.VERIFIED.name)
-                val verifiedTx = domain.copy(exitStatus = ExitPassStatus.VERIFIED)
-                notificationDao.insertNotification(
-                    AppNotification(
-                        id = "notif_exit_$txId",
-                        title = "Exit Cleared ($txId)",
-                        message = "QR exit pass verified at ${domain.storeName}. Thank you for shopping with QuickPay!",
-                        timestampMillis = System.currentTimeMillis(),
-                        type = NotificationType.SHOPPING_COMPLETE,
-                        isRead = false
-                    ).toEntity()
-                )
-                ExitVerificationOutcome.Verified(verifiedTx)
+
+            val domain = entity?.toDomain()
+                ?: return@runAtomic ExitVerificationOutcome.Invalid(txId)
+
+            when {
+                domain.exitStatus == ExitPassStatus.VERIFIED -> {
+                    ExitVerificationOutcome.AlreadyRedeemed(domain)
+                }
+                System.currentTimeMillis() > domain.expiresAtMillis -> {
+                    transactionDao.updateExitStatus(txId, ExitPassStatus.EXPIRED.name)
+                    ExitVerificationOutcome.Expired(domain.copy(exitStatus = ExitPassStatus.EXPIRED))
+                }
+                else -> {
+                    transactionDao.updateExitStatus(txId, ExitPassStatus.VERIFIED.name)
+                    val verifiedTx = domain.copy(exitStatus = ExitPassStatus.VERIFIED)
+                    notificationDao.insertNotification(
+                        AppNotification(
+                            id = "notif_exit_$txId",
+                            title = "Exit Cleared ($txId)",
+                            message = "QR exit pass verified at ${domain.storeName}. Thank you for shopping with QuickPay!",
+                            timestampMillis = System.currentTimeMillis(),
+                            type = NotificationType.SHOPPING_COMPLETE,
+                            isRead = false
+                        ).toEntity()
+                    )
+                    ExitVerificationOutcome.Verified(verifiedTx)
+                }
             }
         }
     }
@@ -477,13 +500,15 @@ class QuickPayRepository(
     suspend fun setScanFeedbackEnabled(enabled: Boolean) = preferencesDataStore.setScanFeedbackEnabled(enabled)
 
     suspend fun resetDemoData() {
-        cartDao.clearCart()
-        transactionDao.clearTransactions()
-        notificationDao.clearNotifications()
-        shoppingListDao.clearAll()
-        productDao.insertAll(SeedCatalog.products.map { it.toEntity() })
+        runAtomic {
+            cartDao.clearCart()
+            transactionDao.clearTransactions()
+            notificationDao.clearNotifications()
+            shoppingListDao.clearAll()
+            productDao.insertAll(SeedCatalog.products.map { it.toEntity() })
+            seedInitialDemoData()
+        }
         preferencesDataStore.resetDemoPreferences()
-        seedInitialDemoData()
     }
 
     companion object {
@@ -532,7 +557,9 @@ class QuickPayRepository(
             val totalDiscount = roundTwo((autoDiscount + promoDiscount).coerceAtMost(subtotal))
             val reasons = buildList {
                 if (autoDiscount > 0 && autoReason.isNotBlank()) add(autoReason)
-                if (promoDiscount > 0 && promo != null) add("${promo.code} (-${"₹%.0f".format(promoDiscount)})")
+                if (promoDiscount > 0 && promo != null) {
+                    add("${promo.code} (-₹${promoDiscount.roundToInt()})")
+                }
             }.joinToString(" + ")
 
             val finalPayable = roundTwo((subtotal + tax - totalDiscount).coerceAtLeast(0.0))

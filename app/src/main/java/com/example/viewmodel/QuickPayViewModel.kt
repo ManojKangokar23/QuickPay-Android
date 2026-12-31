@@ -30,6 +30,7 @@ import com.example.repository.ExitVerificationOutcome
 import com.example.repository.QuickPayRepository
 import androidx.compose.runtime.Immutable
 import com.example.utils.FormatUtils
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -106,7 +107,8 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
         notificationDao = database.notificationDao(),
         shoppingListDao = database.shoppingListDao(),
         preferencesDataStore = preferencesDataStore,
-        paymentGateway = SimulatedUpiGatewayAdapter()
+        paymentGateway = SimulatedUpiGatewayAdapter(),
+        database = database
     )
 
     private val transientState = MutableStateFlow(TransientUiState())
@@ -386,7 +388,7 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
             checkBudgetExceededAfterMutation()
             val name = product.localizedName(uiState.value.preferences.language)
             val amt = FormatUtils.formatInr(product.priceInr * measured)
-            showMessage("Weighed ${"%.2f".format(measured)} kg $name ($amt)")
+            showMessage("Weighed ${String.format(Locale.ROOT, "%.2f", measured)} kg $name ($amt)")
         }
     }
 
@@ -484,7 +486,12 @@ class QuickPayViewModel(application: Application) : AndroidViewModel(application
     private suspend fun checkBudgetExceededAfterMutation() {
         val curState = uiState.value
         val budget = curState.preferences.shoppingBudgetInr
-        if (curState.preferences.notificationsEnabled && curState.cartSummary.finalPayableInr > budget && budgetWarningNotifiedForAmount != budget) {
+        val freshSummary = repository.getCurrentCartSummary(curState.appliedPromoCode)
+        if (freshSummary.finalPayableInr <= budget) {
+            budgetWarningNotifiedForAmount = -1.0
+            return
+        }
+        if (curState.preferences.notificationsEnabled && budgetWarningNotifiedForAmount != budget) {
             budgetWarningNotifiedForAmount = budget
             repository.addNotification(
                 title = "Shopping Budget Exceeded",

@@ -46,7 +46,8 @@ class ExampleRobolectricTest {
             transactionDao = db.transactionDao(),
             notificationDao = db.notificationDao(),
             shoppingListDao = db.shoppingListDao(),
-            preferencesDataStore = UserPreferencesDataStore(context)
+            preferencesDataStore = UserPreferencesDataStore(context),
+            database = db
         )
     }
 

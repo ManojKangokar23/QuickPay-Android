@@ -13,6 +13,8 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.security.MessageDigest
+import java.util.Locale
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -87,7 +89,7 @@ object QrCodeUtils {
         expiresAtMillis: Long = 0L
     ): String {
         val safeStore = storeName.replace("|", " ")
-        val core = "$PASS_PREFIX|TX=$txId|STORE=$safeStore|ITEMS=$itemCount|AMT=${"%.2f".format(totalInr)}|EXP=$expiresAtMillis"
+        val core = "$PASS_PREFIX|TX=$txId|STORE=$safeStore|ITEMS=$itemCount|AMT=${String.format(Locale.ROOT, "%.2f", totalInr)}|EXP=$expiresAtMillis"
         val sig = computeDemoSignature(core)
         return "$core|SIG=$sig"
     }
@@ -101,9 +103,13 @@ object QrCodeUtils {
                 val sigPart = parts.firstOrNull { it.startsWith("SIG=") }?.removePrefix("SIG=")?.trim().orEmpty()
                 val coreWithoutSig = parts.filterNot { it.startsWith("SIG=") }.joinToString("|")
                 val expectedSig = computeDemoSignature(coreWithoutSig)
+                val sigValid = sigPart.isNotEmpty() && MessageDigest.isEqual(
+                    sigPart.uppercase(Locale.ROOT).toByteArray(Charsets.US_ASCII),
+                    expectedSig.toByteArray(Charsets.US_ASCII)
+                )
                 ParsedExitPass(
                     txId = txId,
-                    signatureValid = sigPart.isNotEmpty() && sigPart.equals(expectedSig, ignoreCase = true),
+                    signatureValid = sigValid,
                     isSignedPayload = true
                 )
             }

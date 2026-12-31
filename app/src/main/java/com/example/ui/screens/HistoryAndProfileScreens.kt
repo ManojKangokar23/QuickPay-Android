@@ -43,6 +43,7 @@ import com.example.utils.PdfReceiptGenerator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,7 +59,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -221,11 +226,14 @@ fun DigitalReceiptScreen(
     language: AppLanguage,
     onOpenExitPass: (String) -> Unit,
     onReorder: (PurchaseTransaction) -> Unit,
+    onShowMessage: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val isKannada = language == AppLanguage.KANNADA
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isGeneratingPdf by remember { mutableStateOf(false) }
 
     if (transaction == null) {
         EmptyStateView(
@@ -395,15 +403,37 @@ fun DigitalReceiptScreen(
 
         Button(
             onClick = {
-                PdfReceiptGenerator.shareReceiptPdf(context, transaction)
+                if (isGeneratingPdf) return@Button
+                isGeneratingPdf = true
+                coroutineScope.launch {
+                    val result = runCatching {
+                        val file = withContext(Dispatchers.IO) {
+                            PdfReceiptGenerator.generateReceiptPdf(context, transaction)
+                        }
+                        PdfReceiptGenerator.launchShareIntent(context, transaction, file).getOrThrow()
+                    }
+                    isGeneratingPdf = false
+                    if (result.isFailure) {
+                        onShowMessage("Could not export PDF receipt. Please try again.")
+                    }
+                }
             },
+            enabled = !isGeneratingPdf,
             shape = RoundedCornerShape(50),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("receipt_share_pdf_btn")
         ) {
-            Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+            if (isGeneratingPdf) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+            }
             Spacer(Modifier.width(8.dp))
             Text(strings.sharePdfReceipt)
         }

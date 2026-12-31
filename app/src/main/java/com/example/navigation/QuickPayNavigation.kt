@@ -148,19 +148,23 @@ fun QuickPayAppScaffold(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
-    val isAuthOrSplash = currentDestination?.let { dest ->
-        dest.hasRoute<QuickPayRoute.Splash>() ||
-            dest.hasRoute<QuickPayRoute.Onboarding>() ||
-            dest.hasRoute<QuickPayRoute.Login>()
-    } ?: true
+    val isAuthOrSplash = remember(currentDestination) {
+        currentDestination?.let { dest ->
+            dest.hasRoute<QuickPayRoute.Splash>() ||
+                dest.hasRoute<QuickPayRoute.Onboarding>() ||
+                dest.hasRoute<QuickPayRoute.Login>()
+        } ?: true
+    }
 
-    val showMainNav = currentDestination?.let { dest ->
-        dest.hasRoute<QuickPayRoute.Home>() ||
-            dest.hasRoute<QuickPayRoute.Scan>() ||
-            dest.hasRoute<QuickPayRoute.Cart>() ||
-            dest.hasRoute<QuickPayRoute.History>() ||
-            dest.hasRoute<QuickPayRoute.Profile>()
-    } ?: false
+    val showMainNav = remember(currentDestination) {
+        currentDestination?.let { dest ->
+            dest.hasRoute<QuickPayRoute.Home>() ||
+                dest.hasRoute<QuickPayRoute.Scan>() ||
+                dest.hasRoute<QuickPayRoute.Cart>() ||
+                dest.hasRoute<QuickPayRoute.History>() ||
+                dest.hasRoute<QuickPayRoute.Profile>()
+        } ?: false
+    }
 
     LaunchedEffect(uiState.snackbarMessage, uiState.snackbarActionLabel) {
         val msg = uiState.snackbarMessage
@@ -527,6 +531,7 @@ fun QuickPayAppScaffold(
                                         navigateToTab(QuickPayRoute.Cart)
                                     }
                                 },
+                                onShowMessage = viewModel::showMessage,
                                 onBack = { navController.popBackStack() }
                             )
                         }

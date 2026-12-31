@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -76,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -216,10 +218,11 @@ fun DigitalCartScreen(
                     key = { it.id },
                     contentType = { if (it.isLooseGrocery) "cart_loose" else "cart_packaged" }
                 ) { item ->
+                    val currentOnRemoveItem by rememberUpdatedState(onRemoveItem)
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { target ->
                             if (target == SwipeToDismissBoxValue.EndToStart) {
-                                onRemoveItem(item.id)
+                                currentOnRemoveItem(item.id)
                                 true
                             } else {
                                 false
@@ -616,7 +619,7 @@ fun CheckoutPaymentScreen(
 
         if (selectedMethod == PaymentMethod.UPI) {
             val upiPayload = remember(summary.finalPayableInr) {
-                "upi://pay?pa=quickmart.demo@upi&pn=QuickMart%20Demo&am=${"%.2f".format(summary.finalPayableInr)}&cu=INR"
+                "upi://pay?pa=quickmart.demo@upi&pn=QuickMart%20Demo&am=${String.format(Locale.ROOT, "%.2f", summary.finalPayableInr)}&cu=INR"
             }
             val upiCaption = remember(summary.finalPayableInr) {
                 "Fictional Demo UPI QR • Amount ${FormatUtils.formatInr(summary.finalPayableInr)}"

@@ -109,6 +109,9 @@ interface CartDao {
     @Query("SELECT * FROM cart_items")
     fun observeCartItems(): Flow<List<CartItemEntity>>
 
+    @Query("SELECT * FROM cart_items")
+    suspend fun getAllCartItemsOnce(): List<CartItemEntity>
+
     @Query("SELECT * FROM cart_items WHERE id = :id LIMIT 1")
     suspend fun getCartItemById(id: String): CartItemEntity?
 
@@ -178,6 +181,9 @@ interface ShoppingListDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItem(item: ShoppingListItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<ShoppingListItemEntity>)
 
     @Query("UPDATE shopping_list_items SET isChecked = :checked WHERE id = :id")
     suspend fun setChecked(id: String, checked: Boolean)

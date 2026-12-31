@@ -392,10 +392,9 @@ fun QrCodeMatrixCard(
         initialValue = QrCodeUtils.getCachedQrImageBitmap(payload, sizePx = 420),
         key1 = payload
     ) {
-        if (value == null) {
-            value = withContext(Dispatchers.Default) {
-                QrCodeUtils.generateQrImageBitmap(payload, sizePx = 420)
-            }
+        val cached = QrCodeUtils.getCachedQrImageBitmap(payload, sizePx = 420)
+        value = cached ?: withContext(Dispatchers.Default) {
+            QrCodeUtils.generateQrImageBitmap(payload, sizePx = 420)
         }
     }
     Surface(

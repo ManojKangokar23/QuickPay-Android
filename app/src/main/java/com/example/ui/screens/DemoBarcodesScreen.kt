@@ -274,10 +274,9 @@ fun DemoBarcodesScreen(
             initialValue = QrCodeUtils.getCachedLinearBarcode(item.barcode),
             key1 = item.barcode
         ) {
-            if (value == null) {
-                value = withContext(Dispatchers.Default) {
-                    QrCodeUtils.generateLinearBarcodeImageBitmap(item.barcode)
-                }
+            val cached = QrCodeUtils.getCachedLinearBarcode(item.barcode)
+            value = cached ?: withContext(Dispatchers.Default) {
+                QrCodeUtils.generateLinearBarcodeImageBitmap(item.barcode)
             }
         }
         AlertDialog(

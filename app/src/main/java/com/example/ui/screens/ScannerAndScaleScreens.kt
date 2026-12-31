@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -247,18 +248,14 @@ fun SmartBarcodeScannerScreen(
                 val bottom = size.height * 0.8f
                 val c = 28f
                 val stroke = 5f
-                listOf(
-                    Offset(left, top) to Offset(left + c, top),
-                    Offset(left, top) to Offset(left, top + c),
-                    Offset(right, top) to Offset(right - c, top),
-                    Offset(right, top) to Offset(right, top + c),
-                    Offset(left, bottom) to Offset(left + c, bottom),
-                    Offset(left, bottom) to Offset(left, bottom - c),
-                    Offset(right, bottom) to Offset(right - c, bottom),
-                    Offset(right, bottom) to Offset(right, bottom - c)
-                ).forEach { (s, e) ->
-                    drawLine(BrandElectricBlue, s, e, strokeWidth = stroke, cap = StrokeCap.Round)
-                }
+                drawLine(BrandElectricBlue, Offset(left, top), Offset(left + c, top), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(left, top), Offset(left, top + c), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(right, top), Offset(right - c, top), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(right, top), Offset(right, top + c), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(left, bottom), Offset(left + c, bottom), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(left, bottom), Offset(left, bottom - c), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(right, bottom), Offset(right - c, bottom), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(BrandElectricBlue, Offset(right, bottom), Offset(right, bottom - c), strokeWidth = stroke, cap = StrokeCap.Round)
             }
         }
 
@@ -681,7 +678,7 @@ fun SmartWeighingScaleScreen(
                         onClick = {
                             val next = ((weightKg + delta) * 100.0).roundToInt() / 100.0
                             weightKg = next.coerceIn(0.1, 25.0)
-                            manualWeightInput = "%.2f".format(weightKg)
+                            manualWeightInput = String.format(Locale.ROOT, "%.2f", weightKg)
                         },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f)
@@ -720,7 +717,7 @@ fun SmartWeighingScaleScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     weightKg = preset
-                                    manualWeightInput = "%.2f".format(preset)
+                                    manualWeightInput = String.format(Locale.ROOT, "%.2f", preset)
                                 }
                         ) {
                             Text(
