@@ -54,8 +54,8 @@ app/src/main/java/com/example/
 ## Getting Started
 
 ### Prerequisites
-- **Android Studio** (recent version supporting AGP 9.1 / Kotlin 2.4 / JDK 11+)
-- **Android SDK 36** (minimum device API 24)
+- **Android Studio** (supporting AGP 9.1 / Kotlin 2.4 / **JDK 21**)
+- **Android SDK 36.1** (minimum device API 24)
 
 ### Build & Run Locally
 1. Clone this repository and open it in **Android Studio**.
